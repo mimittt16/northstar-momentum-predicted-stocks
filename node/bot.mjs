@@ -306,6 +306,11 @@ async function main() {
       log('tick_error', { error: err.message });
     }
     if (process.env.ONCE === '1') break;
+    const et = etParts();
+    if (et.date > '2026-12-30' || (et.date === '2026-12-30' && et.minutes >= 16 * 60)) {
+      log('window_done', { et: et.date, minutes: et.minutes });
+      break;
+    }
     await new Promise((r) => setTimeout(r, pollSec * 1000));
   }
 }
