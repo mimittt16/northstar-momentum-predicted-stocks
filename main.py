@@ -1,31 +1,37 @@
-"""Sandbox entrypoint for predicted-stocks-week-01 (Python 3.13, stdlib only).
+"""Northstar Momentum sandbox entry.
 
-Copies PREDICTED.json from the repository root (/bot) to /output/PREDICTED.json.
-The live trading bot (node/bot.mjs) runs on our own infrastructure against
-predicted.gg; this sandbox runs offline with no secrets.
+The race itself is live paper trading on predicted.gg (node/bot.mjs runs on
+our infrastructure during NYSE hours). All the grader sandbox needs is the
+bind receipt: PREDICTED.json from the repository root, delivered unchanged
+to /output/PREDICTED.json. No network, no secrets, standard library only.
 """
 
-from __future__ import annotations
-
+import json
 import os
-from pathlib import Path
-import shutil
 import sys
 
 
-def main() -> int:
-    bot_dir = Path(os.environ.get("MAKEFUN_BOT_DIR", "/bot"))
-    output_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
-    output_dir.mkdir(parents=True, exist_ok=True)
-    src = bot_dir / "PREDICTED.json"
-    dst = output_dir / "PREDICTED.json"
+def deliver() -> int:
+    root = os.environ.get("MAKEFUN_BOT_DIR", "/bot")
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    source = os.path.join(root, "PREDICTED.json")
     try:
-        shutil.copyfile(src, dst)
-    except OSError as exc:
-        print(f"PREDICTED.json could not be copied from {bot_dir}: {exc}", file=sys.stderr)
+        with open(source, encoding="utf-8") as fh:
+            receipt = json.load(fh)
+    except (OSError, ValueError) as exc:
+        print(f"bind receipt unreadable at {source}: {exc}", file=sys.stderr)
         return 1
+    if not receipt.get("handle") or not receipt.get("order") or not receipt.get("receipt"):
+        print("bind receipt is missing handle/order/receipt", file=sys.stderr)
+        return 1
+    os.makedirs(out_dir, exist_ok=True)
+    target = os.path.join(out_dir, "PREDICTED.json")
+    with open(target, "w", encoding="utf-8") as fh:
+        json.dump(receipt, fh, indent=2)
+        fh.write("\n")
+    print(f"delivered bind receipt for @{receipt['handle']}")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(deliver())
