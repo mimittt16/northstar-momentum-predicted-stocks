@@ -194,7 +194,11 @@ export async function tick(cfg, now = new Date()) {
     state.seq += 1;
     const clientOrderId = `mf1.${cfg.commit8}.${state.seq}`;
     saveState(cfg.stateFile, state); // persist seq before sending: never reuse
-    const body = { client_order_id: clientOrderId, asset_class: 'stock', type: 'market', time_in_force: 'day', ...orderRequest };
+    const body = {
+      client_order_id: clientOrderId, asset_class: 'stock', type: 'market', time_in_force: 'day',
+      position_effect: orderRequest.side === 'buy' ? 'open' : 'close',
+      ...orderRequest,
+    };
     if (cfg.dryRun) {
       log('dry_run_order', body);
       orders += 1;
@@ -214,14 +218,23 @@ export async function tick(cfg, now = new Date()) {
   };
 
   for (const symbol of SYMBOLS) {
+    const pos = positions.get(symbol) ?? { qty: 0, qtyStr: '0' };
     let quote;
     try {
       quote = await fetchQuote(symbol);
+      // A stale feed must not drive entries; exits below do not need a price.
+      if (quote.marketTime > 0 && now.getTime() / 1000 - quote.marketTime > 900) {
+        throw new Error(`stale quote for ${symbol}`);
+      }
     } catch (err) {
       log('quote_skip', { symbol, error: err.message });
-      continue; // never trade a name blind; flatten still needs a price check below
+      // Flatten / stopped exits sell the exact held qty and need no quote.
+      if (pos.qty > 0 && (effectivePhase === 'flatten' || day.stopped.includes(symbol))) {
+        await place({ symbol, side: 'sell', qty: pos.qtyStr });
+        delete day.peak[symbol];
+      }
+      continue;
     }
-    const pos = positions.get(symbol) ?? { qty: 0, qtyStr: '0' };
     const heldValue = pos.qty * quote.price;
 
     if (pos.qty > 0) {
